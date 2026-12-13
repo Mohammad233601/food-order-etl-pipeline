@@ -23,7 +23,14 @@
 
 This project models the kind of ETL workflow a food delivery business uses to move raw order data from ingestion through to business intelligence dashboards. It runs on 20,000 simulated orders (from 20,000 customers) plus a live order stream, so you can clone it and see every layer working in a few minutes.
 
-![Food order analytics dashboard](docs/dashboard.png)
+![Live food order analytics dashboard](docs/dashboard.png)
+
+<details>
+<summary>📸 See the full dashboard</summary>
+
+![Full live dashboard: KPIs, live order feed, orders per minute, revenue trends, heatmap, top items and customers](docs/dashboard-full.png)
+
+</details>
 
 Key skills demonstrated:
 
