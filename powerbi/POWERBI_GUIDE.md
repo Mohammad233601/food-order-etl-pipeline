@@ -172,3 +172,100 @@ To add a measure:
 | Connection refused | Make sure MySQL server is running (`net start MySQL80` in CMD) |
 | No data in visuals | Check that the ETL pipeline ran and warehouse has rows |
 | Relationships missing | Go to Model view and manually draw the FK relationships |
+
+---
+
+## Live Dashboard (data that updates while you watch)
+
+A normal **Import** model is a snapshot: visuals only change when you click **Refresh**.
+For live visuals you need two things:
+
+1. **Data that keeps changing.** `scripts/live_simulator.py` adds about 10 new orders per minute
+   (one at a time, at random moments) and runs the ETL for each.
+2. **Power BI querying MySQL directly (DirectQuery)** with **Automatic page refresh**
+   turned on, so the visuals re-query on a timer.
+
+### Step 1 — Start the live order stream
+
+```bash
+make live
+# or: python scripts/live_simulator.py --rate 10   (about 10 orders per minute)
+```
+
+Leave it running (Ctrl+C stops it). Each batch prints a line like
+`[tick 3] +4 orders ($120.45) → warehouse OK`. New orders are dated today, and the
+simulator adds today's date to `dim_date` automatically.
+
+### Step 2 — Connect in DirectQuery mode
+
+The built-in **MySQL database** connector only supports **Import**. For DirectQuery, use
+the **MariaDB** connector. MySQL and MariaDB speak the same protocol, and it works with
+this MySQL 8 setup:
+
+1. Install **MariaDB Connector/ODBC (64-bit)** from https://mariadb.com/downloads/connectors/
+   (pick "ODBC connector"), then restart Power BI Desktop.
+2. **Get Data → More… →** search `MariaDB` **→ Connect**.
+3. Server: `127.0.0.1:3306`, Database: `food_order_warehouse`.
+   **Data Connectivity mode: DirectQuery.**
+4. Credentials: your MySQL user and password.
+5. Load `fact_orders`, `dim_customers`, `dim_restaurants`, `dim_food_items`, `dim_date`
+   and set up the same relationships as in Step 4 above.
+
+> You can't switch an existing Import model to DirectQuery. Start a new report file for the live version.
+
+### Step 3 — Turn on Automatic page refresh
+
+1. Click an empty area of the report page (so no visual is selected).
+2. **Format page** (paint roller) → **Page refresh** → **On**.
+3. Refresh type **Auto page refresh**, interval e.g. **5 seconds**.
+
+Power BI Desktop accepts intervals down to 1 second. Make the interval about the same as
+the simulator's `--interval`.
+
+### Step 4 — Live measures
+
+Add these measures to `fact_orders`. `load_timestamp` is set when an order reaches the
+warehouse, so it works as "arrival time":
+
+```dax
+Orders Today =
+CALCULATE ( COUNTROWS ( fact_orders ),
+    dim_date[full_date] = TODAY () )
+
+Revenue Today =
+CALCULATE ( SUM ( fact_orders[total_amount] ),
+    dim_date[full_date] = TODAY () )
+
+Orders Last 15 Min =
+CALCULATE ( COUNTROWS ( fact_orders ),
+    fact_orders[load_timestamp] >= NOW () - TIME ( 0, 15, 0 ) )
+
+Last Order Received =
+MAX ( fact_orders[load_timestamp] )
+```
+
+Suggested live page:
+- **Cards:** Orders Today, Revenue Today, Orders Last 15 Min, Last Order Received
+- **Line chart:** Axis `fact_orders[load_timestamp]` (date hierarchy turned off), Values = count of `order_key`
+- **Bar chart:** Revenue Today by `dim_restaurants[restaurant_name]`
+- **Donut:** Orders Today by `fact_orders[order_status]`
+
+### Publishing to the Power BI Service
+
+- The service can't reach `127.0.0.1` on your PC. Install the **On-premises data gateway**
+  (standard mode) on the machine running MySQL, and map the data source to it.
+- The service enforces a minimum page-refresh interval. In shared (Pro) workspaces it's
+  much longer than in Desktop (30 minutes). Premium/Fabric capacities allow shorter intervals
+  (set by the capacity admin). For second-by-second updates, present from **Power BI Desktop**.
+- `NOW()`/`TODAY()` in the service use UTC, while `load_timestamp` uses MySQL server local time.
+  Shift one of them if you're not in UTC.
+
+### Live troubleshooting
+
+| Problem | Solution |
+|---|---|
+| No "DirectQuery" option when connecting | You used the MySQL connector. Use **MariaDB** instead (Step 2) |
+| MariaDB connector asks for components | Install the 64-bit MariaDB Connector/ODBC and restart Power BI |
+| "Page refresh" not shown in Format pane | The model has Import tables. All tables must be DirectQuery |
+| Visuals don't change | Check the simulator is printing `warehouse OK` lines, and that page refresh is **On** |
+| Today's cards are blank | No orders today yet. Start the simulator |

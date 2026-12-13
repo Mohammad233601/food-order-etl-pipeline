@@ -13,7 +13,7 @@
 
 [Live Dashboard](#-dashboard-preview) · [Architecture](#-architecture) · [Setup](#-quick-start) · [Tech Stack](#-tech-stack)
 
-> 💼 **Need an ETL pipeline built for your data?** [Hire me on Upwork](https://www.upwork.com/services/product/development-it-end-to-end-food-order-etl-pipeline-mysql-python-power-bi-2070932638680691364)
+> ⚡ **Now with a live dashboard:** a simulator streams new orders into MySQL and the browser dashboard updates every 5 seconds.
 
 </div>
 
@@ -21,7 +21,7 @@
 
 ## 📌 What This Project Demonstrates
 
-This project models the kind of ETL workflow a food delivery business uses to move raw order data from ingestion through to business intelligence dashboards. It runs on 200 simulated orders, so you can clone it and see every layer working in a few minutes.
+This project models the kind of ETL workflow a food delivery business uses to move raw order data from ingestion through to business intelligence dashboards. It runs on 20,000 simulated orders (from 20,000 customers) plus a live order stream, so you can clone it and see every layer working in a few minutes.
 
 ![Food order analytics dashboard](docs/dashboard.png)
 
@@ -36,6 +36,8 @@ Key skills demonstrated:
 - **Unit testing** with 20 automated data quality tests
 - **CI/CD** via GitHub Actions
 - **Interactive HTML Dashboard** — viewable without any BI tool
+- **Live streaming** — simulated real-time orders, a JSON API over the warehouse, and auto-updating visuals
+- **Power BI DirectQuery** — live Power BI report with automatic page refresh
 
 ---
 
@@ -83,7 +85,7 @@ Food-order-ETL-pipeline/
 │
 ├── data/
 │   └── raw/
-│       └── food_orders_raw.csv        ← 200 simulated food orders
+│       └── food_orders_raw.csv        ← 20,000 simulated food orders
 │
 ├── sql/
 │   ├── 01_create_staging_db.sql       ← Staging tables + etl_job_log
@@ -100,22 +102,24 @@ Food-order-ETL-pipeline/
 │   └── requirements.txt              ← mysql-connector-python, python-dotenv
 │
 ├── scripts/
-│   └── generate_data.py              ← Generate N fake orders (seed-reproducible)
+│   ├── generate_data.py              ← Generate N fake orders / customers (seed-reproducible)
+│   └── live_simulator.py             ← Stream ~10 live orders per minute into MySQL
 │
 ├── tests/
 │   └── test_extract.py               ← 20 unit tests (data quality + module)
 │
 ├── dashboard/
-│   └── index.html                    ← Interactive analytics dashboard (no BI tool!)
+│   ├── index.html                    ← Interactive, live analytics dashboard (no BI tool!)
+│   └── server.py                     ← Serves the dashboard + JSON API over the warehouse
 │
 ├── powerbi/
-│   └── POWERBI_GUIDE.md              ← Step-by-step Power BI connection guide
+│   └── POWERBI_GUIDE.md              ← Power BI guide (Import + live DirectQuery)
 │
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                    ← GitHub Actions CI (runs on every push)
 │
-├── Makefile                          ← make install / run / test / generate
+├── Makefile                          ← make install / run / test / generate / live / dashboard
 └── README.md
 ```
 
@@ -136,7 +140,7 @@ Food-order-ETL-pipeline/
 ### 1 · Clone the repository
 
 ```bash
-git clone https://github.com/anupkatuwal/food-order-etl-pipeline.git
+git clone https://github.com/Mohammad233601/food-order-etl-pipeline.git
 cd food-order-etl-pipeline
 ```
 
@@ -149,16 +153,13 @@ make install
 
 ### 3 · Configure your MySQL connection
 
-Edit `etl/config.py`:
+Create `etl/config_local.py` (it is in `.gitignore`, so your password is never committed):
 
 ```python
-DB_CONFIG = {
-    "host":     "localhost",
-    "port":     3306,
-    "user":     "root",
-    "password": "yourpassword"   # ← update this
-}
+DB_CONFIG = {"password": "yourpassword"}   # also accepts host, port, user
 ```
+
+Or set environment variables instead: `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`.
 
 ### 4 · Set up the databases
 
@@ -196,22 +197,32 @@ STEP 3: Running transformations (staging → warehouse)...
 ============================================================
 ```
 
-### 6 · View the dashboard
+### 6 · View the live dashboard
 
-Open `dashboard/index.html` in any browser — **no Power BI required**:
+**No Power BI required.** Start the dashboard server, then open http://127.0.0.1:8050:
 
 ```bash
-open dashboard/index.html      # macOS
-start dashboard/index.html     # Windows
-xdg-open dashboard/index.html  # Linux
+make dashboard
+# or: python dashboard/server.py
 ```
+
+In a second terminal, stream live orders (about 10 per minute, Ctrl+C to stop):
+
+```bash
+make live
+# or: python scripts/live_simulator.py --rate 10
+```
+
+The header badge shows **LIVE** while the page reads MySQL. Without the server, the page can
+still be served by any static server from the project root (e.g. `python -m http.server`) and
+falls back to reading the CSV.
 
 ### 7 · Verify the data in MySQL
 
 ```sql
 USE food_order_warehouse;
-SELECT COUNT(*) FROM fact_orders;       -- 200 rows
-SELECT COUNT(*) FROM dim_customers;     -- 30 unique customers
+SELECT COUNT(*) FROM fact_orders;       -- 20,000 rows (+ any live orders)
+SELECT COUNT(*) FROM dim_customers;     -- 20,000 unique customers
 SELECT COUNT(*) FROM dim_restaurants;   -- 10 restaurants
 
 USE food_order_staging;
@@ -242,15 +253,25 @@ The `dashboard/index.html` file provides a fully interactive analytics view:
 
 | Metric | Chart Type |
 |--------|-----------|
-| Total Revenue · Orders · AOV · Delivery Rate | KPI Cards |
+| Total Revenue · Orders · AOV · Delivery Rate | KPI Cards (animated) |
+| Unique Customers · Avg Rating · Avg Delivery Time · Orders in Last 60 Min | KPI Cards + sparkline |
+| Live Order Feed | Streaming list |
+| Orders per Minute (last 30 min) | Live Bar Chart |
 | Monthly Revenue Trend | Line Chart |
-| Order Status Breakdown | Donut Chart |
-| Revenue by Restaurant | Horizontal Bar |
+| Order Status Breakdown | Donut Chart (click to filter) |
+| Daily Orders + 7-Day Average | Bar + Line |
+| Delivery Time Distribution | Histogram |
+| Revenue by Restaurant | Horizontal Bar (click to filter) |
 | Revenue by Food Category | Bar Chart |
 | Payment Method Split | Pie Chart |
+| Orders by Weekday × Hour | Heatmap |
+| Top 10 Food Items | Horizontal Bar |
 | Avg Customer Rating | Bar Chart |
-| Orders by City | Donut Chart |
-| Recent Orders | Sortable Table |
+| Orders by City | Horizontal Bar (click to filter) |
+| Top 10 Customers by Spend | Table |
+| Recent Orders | Table (new rows highlighted) |
+
+Filters for date range, restaurant, city and status apply to every visual.
 
 ---
 
@@ -295,7 +316,7 @@ The `dashboard/index.html` file provides a fully interactive analytics view:
 | Orchestration | Python 3 | Cross-platform ETL runner with logging |
 | Schema Design | Star Schema | Optimised for analytical queries |
 | BI Reporting | Power BI Desktop | Industry-standard BI tool |
-| Web Dashboard | HTML + Chart.js | Zero-install analytics preview |
+| Web Dashboard | HTML + Chart.js + Python API | Zero-install, live-updating analytics |
 | Testing | pytest | 20 data quality & unit tests |
 | CI/CD | GitHub Actions | Automated test runs on every push |
 
@@ -334,8 +355,8 @@ MIT License — free to use, modify, and distribute.
 
 <div align="center">
 
-**Built by [Anup Katuwal](https://anup-katuwal.com.np)** · [LinkedIn](https://linkedin.com/in/anupkatuwal89) · [More projects](https://github.com/anupkatuwal)
+**Maintained by [Mohammad](https://github.com/Mohammad233601)** · live dashboard, live order stream and DirectQuery setup
 
-*Data Engineer · MySQL · Python · Power BI · ETL Pipelines*
+*Based on [food-order-etl-pipeline](https://github.com/anupkatuwal/food-order-etl-pipeline) by Anup Katuwal (MIT License)*
 
 </div>

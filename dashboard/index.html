@@ -8,10 +8,12 @@
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <style>
     :root {
+      color-scheme: dark;
       --bg:       #0f1117;
       --surface:  #1a1d27;
       --card:     #21263a;
       --border:   #2e3452;
+      --grid:     #2e3452;
       --accent1:  #6c63ff;
       --accent2:  #00d4aa;
       --accent3:  #ff6b6b;
@@ -20,6 +22,10 @@
       --muted:    #8892b0;
       --green:    #10b981;
       --red:      #ef4444;
+      /* status palette (reserved for order status, always shown with a label) */
+      --st-delivered: #0aac23;
+      --st-cancelled: #dc3c3d;
+      --st-pending:   #fbb315;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,33 +45,73 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 16px;
       position: sticky;
       top: 0;
       z-index: 10;
     }
     header h1 { font-size: 1.3rem; font-weight: 700; letter-spacing: 0.5px; }
-    header h1 span { color: var(--accent1); }
+    header h1 span.brand { color: var(--accent1); }
     .header-meta { font-size: 0.8rem; color: var(--muted); }
     .badge {
-      background: var(--accent2);
+      background: var(--muted);
       color: #000;
       font-size: 0.7rem;
       font-weight: 700;
       padding: 2px 8px;
       border-radius: 20px;
       margin-left: 10px;
+      vertical-align: middle;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
+    .badge.live { background: var(--accent2); }
+    .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #000; }
+    .badge.live .dot { animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .25; transform: scale(.7); } }
 
     /* ── Layout ── */
-    main { padding: 28px 32px; max-width: 1400px; margin: 0 auto; }
+    main { padding: 20px 32px 28px; max-width: 1400px; margin: 0 auto; }
+
+    /* ── Filters ── */
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+    }
+    .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .filters select, .filters button {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 0.85rem;
+      min-width: 140px;
+      cursor: pointer;
+    }
+    .filters select:focus-visible, .filters button:focus-visible { outline: 2px solid var(--accent1); outline-offset: 1px; }
+    .filters button { min-width: 0; color: var(--muted); }
+    .filters button:hover { color: var(--text); border-color: var(--accent1); }
+    .filters .filter-note { margin-left: auto; font-size: 0.75rem; color: var(--muted); align-self: center; }
+    .filters .filter-note b { color: var(--text); }
 
     /* ── KPI Cards ── */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 16px;
-      margin-bottom: 24px;
+      margin-bottom: 16px;
     }
+    .kpi-grid.second { margin-bottom: 24px; }
     .kpi-card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -73,6 +119,7 @@
       padding: 20px 22px;
       position: relative;
       overflow: hidden;
+      transition: box-shadow .4s;
     }
     .kpi-card::before {
       content: '';
@@ -80,17 +127,20 @@
       top: 0; left: 0; right: 0;
       height: 3px;
     }
-    .kpi-card:nth-child(1)::before { background: var(--accent1); }
-    .kpi-card:nth-child(2)::before { background: var(--accent2); }
-    .kpi-card:nth-child(3)::before { background: var(--accent4); }
-    .kpi-card:nth-child(4)::before { background: var(--accent3); }
+    .kpi-grid:not(.second) .kpi-card:nth-child(1)::before { background: var(--accent1); }
+    .kpi-grid:not(.second) .kpi-card:nth-child(2)::before { background: var(--accent2); }
+    .kpi-grid:not(.second) .kpi-card:nth-child(3)::before { background: var(--accent4); }
+    .kpi-grid:not(.second) .kpi-card:nth-child(4)::before { background: var(--accent3); }
+    .kpi-grid.second .kpi-card::before { background: var(--border); }
+    .kpi-card.flash { box-shadow: 0 0 0 1px var(--accent2), 0 0 22px rgba(0,212,170,.25); }
 
     .kpi-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px; }
-    .kpi-value { font-size: 2rem; font-weight: 800; line-height: 1; }
+    .kpi-value { font-size: 2rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
     .kpi-sub   { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
-    .kpi-delta { font-size: 0.75rem; margin-top: 4px; }
+    .kpi-delta { font-size: 0.75rem; margin-top: 4px; color: var(--muted); }
     .kpi-delta.up   { color: var(--green); }
     .kpi-delta.down { color: var(--red); }
+    .kpi-spark { position: absolute; right: 14px; bottom: 12px; width: 90px; height: 30px; opacity: .9; }
 
     /* ── Chart Grid ── */
     .chart-grid {
@@ -99,6 +149,7 @@
       gap: 16px;
       margin-bottom: 16px;
     }
+    .chart-grid.rev { grid-template-columns: 1fr 2fr; }
     .chart-grid-3 {
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
@@ -110,6 +161,8 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 20px;
+      min-width: 0;
+      position: relative;
     }
     .chart-title {
       font-size: 0.85rem;
@@ -118,8 +171,58 @@
       text-transform: uppercase;
       letter-spacing: 0.6px;
       margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
+    .chart-title .hint { font-size: 0.68rem; text-transform: none; letter-spacing: 0; font-weight: 400; }
+    .chart-box { position: relative; height: 260px; }
     canvas { max-height: 260px; }
+    .clickable canvas { cursor: pointer; }
+
+    .empty-note {
+      position: absolute; inset: 0;
+      display: none; align-items: center; justify-content: center; text-align: center;
+      color: var(--muted); font-size: 0.82rem; padding: 20px; line-height: 1.5;
+    }
+    .empty-note.show { display: flex; }
+    .empty-note code { background: var(--surface); padding: 1px 6px; border-radius: 4px; color: var(--text); }
+
+    /* ── Live feed ── */
+    .feed { list-style: none; height: 260px; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
+    .feed li {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.78rem;
+    }
+    .feed li.new { animation: slideIn .6s ease-out; border-color: var(--accent2); }
+    @keyframes slideIn { from { transform: translateY(-8px); background: rgba(0,212,170,.22); } to { transform: none; } }
+    .feed .who { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed .amt { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+    .feed .what { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed .ago { color: var(--muted); text-align: right; white-space: nowrap; }
+
+    /* ── Heatmap ── */
+    .heatmap { display: grid; grid-template-columns: 38px repeat(24, 1fr); gap: 2px; font-size: 0.66rem; color: var(--muted); }
+    .heatmap .cell { aspect-ratio: 1 / 1; border-radius: 3px; min-height: 12px; }
+    .heatmap .cell:hover { outline: 2px solid var(--text); outline-offset: -1px; }
+    .heatmap .rowlab { display: flex; align-items: center; }
+    .heatmap .collab { text-align: center; }
+    .heat-legend { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.7rem; color: var(--muted); }
+    .heat-legend .bar { flex: 0 0 160px; height: 8px; border-radius: 4px; }
+
+    .tooltip {
+      position: fixed; pointer-events: none; z-index: 50;
+      background: #0b0d13; border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 9px; font-size: 0.75rem; color: var(--text);
+      opacity: 0; transition: opacity .1s; white-space: nowrap;
+    }
 
     /* ── Table ── */
     .table-card {
@@ -144,6 +247,10 @@
     tbody td { padding: 10px 12px; border-bottom: 1px solid #1e2235; }
     tbody tr:last-child td { border-bottom: none; }
     tbody tr:hover { background: rgba(108,99,255,0.06); }
+    tbody tr.new { animation: rowFlash 2s ease-out; }
+    @keyframes rowFlash { from { background: rgba(0,212,170,.2); } to { background: transparent; } }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .meter { display: inline-block; height: 6px; border-radius: 3px; background: var(--accent1); vertical-align: middle; margin-right: 8px; }
 
     .status-pill {
       display: inline-block;
@@ -167,7 +274,6 @@
     .pipeline-flow {
       display: flex;
       align-items: center;
-      gap: 0;
       margin-top: 16px;
       flex-wrap: wrap;
       gap: 4px;
@@ -185,6 +291,12 @@
     .pf-step .name { font-size: 0.78rem; font-weight: 600; }
     .pf-step .tech { font-size: 0.7rem; color: var(--muted); margin-top: 2px; }
     .pf-arrow { color: var(--accent1); font-size: 1.2rem; padding: 0 4px; }
+    .pf-arrow.flow { animation: flow 1.6s linear infinite; }
+    .pf-arrow.flow:nth-of-type(4)  { animation-delay: .2s; }
+    .pf-arrow.flow:nth-of-type(6)  { animation-delay: .4s; }
+    .pf-arrow.flow:nth-of-type(8)  { animation-delay: .6s; }
+    .pf-arrow.flow:nth-of-type(10) { animation-delay: .8s; }
+    @keyframes flow { 0%,100% { opacity: .35; } 50% { opacity: 1; color: var(--accent2); } }
 
     /* ── Footer ── */
     footer {
@@ -217,13 +329,25 @@
     }
     @keyframes spin { to { transform: rotate(360deg); } }
 
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+
     @media (max-width: 900px) {
-      .kpi-grid, .chart-grid, .chart-grid-3 { grid-template-columns: 1fr 1fr; }
+      .kpi-grid, .chart-grid, .chart-grid.rev, .chart-grid-3 { grid-template-columns: 1fr 1fr; }
       main { padding: 16px; }
+      header { padding: 14px 16px; }
+      .chart-grid > .chart-card:first-child:not(.keep) { grid-column: 1 / -1; }
     }
     @media (max-width: 540px) {
       .kpi-grid { grid-template-columns: 1fr 1fr; }
-      .chart-grid, .chart-grid-3 { grid-template-columns: 1fr; }
+      .kpi-value { font-size: 1.5rem; }
+      .kpi-spark { display: none; }
+      .chart-grid, .chart-grid.rev, .chart-grid-3 { grid-template-columns: 1fr; }
+      header > div:last-child { display: none; }
+      .filters select { min-width: 0; width: 100%; }
+      .filters label { flex: 1 1 45%; }
+      .filters .filter-note { margin-left: 0; }
     }
   </style>
 </head>
@@ -233,10 +357,11 @@
   <div class="spinner"></div>
   <p style="color:var(--muted);font-size:0.85rem;">Loading pipeline data…</p>
 </div>
+<div class="tooltip" id="tooltip" role="tooltip"></div>
 
 <header>
   <div>
-    <h1>🍕 Food Order <span>ETL Pipeline</span> Dashboard<span class="badge">LIVE</span></h1>
+    <h1>🍕 Food Order <span class="brand">ETL Pipeline</span> Dashboard<span class="badge" id="mode-badge"><span class="dot"></span><span id="mode-text">…</span></span></h1>
     <div class="header-meta" id="last-updated">Data from data/raw/food_orders_raw.csv</div>
   </div>
   <div style="text-align:right">
@@ -247,19 +372,37 @@
 
 <main>
 
+  <!-- Filters -->
+  <div class="filters" role="group" aria-label="Filters">
+    <label>Date range
+      <select id="f-range">
+        <option value="all">All time</option>
+        <option value="1">Last 24 hours</option>
+        <option value="7">Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </select>
+    </label>
+    <label>Restaurant <select id="f-restaurant"><option value="">All restaurants</option></select></label>
+    <label>City <select id="f-city"><option value="">All cities</option></select></label>
+    <label>Status <select id="f-status"><option value="">All statuses</option></select></label>
+    <button type="button" id="f-reset">Reset</button>
+    <div class="filter-note" id="filter-note"></div>
+  </div>
+
   <!-- KPI Cards -->
   <div class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-label">Total Revenue</div>
       <div class="kpi-value" id="kpi-revenue">—</div>
       <div class="kpi-sub">All orders combined</div>
-      <div class="kpi-delta up" id="kpi-rev-delta">▲ Loading…</div>
+      <div class="kpi-delta" id="kpi-rev-delta">Loading…</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Total Orders</div>
       <div class="kpi-value" id="kpi-orders">—</div>
       <div class="kpi-sub">Across all restaurants</div>
-      <div class="kpi-delta up" id="kpi-ord-delta">▲ Loading…</div>
+      <div class="kpi-delta" id="kpi-ord-delta">Loading…</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">Avg Order Value</div>
@@ -274,22 +417,75 @@
     </div>
   </div>
 
+  <!-- More KPIs -->
+  <div class="kpi-grid second">
+    <div class="kpi-card">
+      <div class="kpi-label">Unique Customers</div>
+      <div class="kpi-value" id="kpi-customers">—</div>
+      <div class="kpi-sub" id="kpi-customers-sub">Placed at least one order</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Avg Rating</div>
+      <div class="kpi-value" id="kpi-rating">—</div>
+      <div class="kpi-sub" id="kpi-rating-sub">Delivered orders</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Avg Delivery Time</div>
+      <div class="kpi-value" id="kpi-delivery">—</div>
+      <div class="kpi-sub">Order placed → delivered</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Orders · Last 60 Min</div>
+      <div class="kpi-value" id="kpi-hour">—</div>
+      <div class="kpi-sub" id="kpi-hour-sub">Live window</div>
+      <canvas class="kpi-spark" id="hourSpark" width="90" height="30" aria-hidden="true"></canvas>
+    </div>
+  </div>
+
+  <!-- Live feed + Orders per minute -->
+  <div class="chart-grid rev">
+    <div class="chart-card keep">
+      <div class="chart-title">Live Order Feed <span class="hint" id="feed-hint">newest first</span></div>
+      <ul class="feed" id="feed" aria-live="polite"></ul>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Orders per Minute · Last 30 Min <span class="hint" id="opm-hint"></span></div>
+      <div class="chart-box">
+        <canvas id="opmChart" aria-label="Orders per minute over the last 30 minutes"></canvas>
+        <div class="empty-note" id="opm-empty">No orders in the last 30 minutes.<br>
+          Run <code>python dashboard/server.py</code> and <code>python scripts/live_simulator.py</code><br>to stream live orders.</div>
+      </div>
+    </div>
+  </div>
+
   <!-- Revenue Trend + Status Donut -->
   <div class="chart-grid">
     <div class="chart-card">
       <div class="chart-title">Monthly Revenue Trend</div>
       <canvas id="revenueChart"></canvas>
     </div>
-    <div class="chart-card">
-      <div class="chart-title">Order Status Breakdown</div>
+    <div class="chart-card clickable">
+      <div class="chart-title">Order Status Breakdown <span class="hint">click to filter</span></div>
       <canvas id="statusChart"></canvas>
+    </div>
+  </div>
+
+  <!-- Daily orders + Delivery time -->
+  <div class="chart-grid">
+    <div class="chart-card">
+      <div class="chart-title">Daily Orders · 7-Day Average</div>
+      <div class="chart-box"><canvas id="dailyChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Delivery Time Distribution</div>
+      <div class="chart-box"><canvas id="deliveryChart"></canvas></div>
     </div>
   </div>
 
   <!-- Top Restaurants + Category + Payment -->
   <div class="chart-grid-3">
-    <div class="chart-card">
-      <div class="chart-title">Revenue by Restaurant</div>
+    <div class="chart-card clickable">
+      <div class="chart-title">Revenue by Restaurant <span class="hint">click to filter</span></div>
       <canvas id="restaurantChart"></canvas>
     </div>
     <div class="chart-card">
@@ -302,22 +498,46 @@
     </div>
   </div>
 
+  <!-- Heatmap + Top items -->
+  <div class="chart-grid">
+    <div class="chart-card">
+      <div class="chart-title">When Do People Order? <span class="hint">orders by weekday × hour</span></div>
+      <div class="heatmap" id="heatmap"></div>
+      <div class="heat-legend"><span>Fewer</span><span class="bar" id="heat-bar"></span><span>More</span><span id="heat-max"></span></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-title">Top 10 Food Items · Revenue</div>
+      <div class="chart-box"><canvas id="itemsChart"></canvas></div>
+    </div>
+  </div>
+
   <!-- Avg Rating by Restaurant -->
   <div class="chart-grid">
     <div class="chart-card">
       <div class="chart-title">Average Customer Rating by Restaurant</div>
       <canvas id="ratingChart"></canvas>
     </div>
-    <div class="chart-card">
-      <div class="chart-title">Orders by City</div>
+    <div class="chart-card clickable">
+      <div class="chart-title">Orders by City <span class="hint">click to filter</span></div>
       <canvas id="cityChart"></canvas>
     </div>
+  </div>
+
+  <!-- Top customers -->
+  <div class="table-card">
+    <div class="chart-title">Top 10 Customers by Spend</div>
+    <table>
+      <thead>
+        <tr><th>#</th><th>Customer</th><th class="num">Orders</th><th>Spend</th><th>Favourite Restaurant</th><th>Last Order</th></tr>
+      </thead>
+      <tbody id="customers-table-body"></tbody>
+    </table>
   </div>
 
   <!-- Pipeline Architecture -->
   <div class="pipeline-card">
     <div class="chart-title">ETL Pipeline Architecture</div>
-    <div class="pipeline-flow">
+    <div class="pipeline-flow" id="pipeline-flow">
       <div class="pf-step">
         <div class="icon">📄</div>
         <div class="name">Raw CSV</div>
@@ -374,7 +594,7 @@
 </main>
 
 <footer>
-  Food Order ETL Pipeline — Portfolio Project by Anup Katuwal &nbsp;|&nbsp;
+  Food Order ETL Pipeline — Portfolio Project by Mohammad &nbsp;|&nbsp;
   MySQL 8.0 · Python 3 · Stored Procedures · Star Schema · Power BI
 </footer>
 
@@ -383,234 +603,648 @@
 Chart.defaults.color = '#8892b0';
 Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
 Chart.defaults.font.size = 12;
+Chart.defaults.plugins.tooltip.backgroundColor = '#0b0d13';
+Chart.defaults.plugins.tooltip.borderColor = '#2e3452';
+Chart.defaults.plugins.tooltip.borderWidth = 1;
+Chart.defaults.plugins.tooltip.padding = 9;
 
-const PALETTE = ['#6c63ff','#00d4aa','#ff6b6b','#ffd166','#06b6d4',
-                 '#a78bfa','#34d399','#f97316','#e879f9','#22d3ee'];
+const GRID   = '#2e3452';
+const CARD   = '#21263a';
+const ACCENT = '#6c63ff';   // single-series marks
+const MUTED_BAR = '#3d4a7a';
+// Categorical slots (dark-mode steps, fixed order). Colors follow the entity, not its rank.
+const SERIES = ['#338ced','#e76624','#00a888','#d28e05','#e24d8b','#0aac23','#9887ef','#eb6263'];
+const STATUS_COLORS = { Delivered: '#0aac23', Cancelled: '#dc3c3d', Pending: '#fbb315' };
+const STATUS_ORDER  = ['Delivered', 'Cancelled', 'Pending'];
+const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+const API_URL  = '/api/orders';
+const CSV_PATH = '../data/raw/food_orders_raw.csv';
+const POLL_MS  = 5000;
 
 function $fmt(n) { return '$' + n.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function $short(n) { return n >= 1e6 ? '$' + (n/1e6).toFixed(1) + 'M' : n >= 1e3 ? '$' + (n/1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : '$' + n.toFixed(0); }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function parseTs(s) { return s ? new Date(String(s).replace(' ', 'T')) : null; }
+function ago(d) {
+  const s = Math.max(0, Math.round((Date.now() - d) / 1000));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s/60) + 'm ago';
+  if (s < 86400) return Math.floor(s/3600) + 'h ago';
+  return d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
+}
 
-// ── Load CSV relative to this file ───────────────────────────
-const CSV_PATH = '../data/raw/food_orders_raw.csv';
+// ── State ────────────────────────────────────────────────────
+let ALL = [];            // every order loaded (normalized)
+let maxOrderId = 0;
+let mode = 'csv';        // 'live' (MySQL API) or 'csv'
+let sessionNew = 0;      // orders received since the page opened
+const newIds = new Set();
+const filters = { range: 'all', restaurant: '', city: '', status: '' };
+const charts = {};
+const colorOf = {};      // stable entity → color for payment methods
 
-Papa.parse(CSV_PATH, {
-  download: true,
-  header: true,
-  skipEmptyLines: true,
-  complete: function(results) {
-    document.getElementById('loading').style.display = 'none';
-    buildDashboard(results.data);
-  },
-  error: function() {
-    document.getElementById('loading').innerHTML =
-      '<p style="color:var(--red);padding:20px;text-align:center">' +
-      '⚠️ Could not load CSV.<br><small>Open this file via a local server or place it ' +
-      'next to the data folder.</small></p>';
+function normalize(r) {
+  const od = parseTs(r.order_date);
+  const dd = parseTs(r.delivery_date);
+  return {
+    id: parseInt(r.order_id, 10),
+    customer: r.customer_name, email: (r.customer_email || '').toLowerCase(),
+    restaurant: r.restaurant_name, city: r.restaurant_city,
+    item: r.food_item, category: r.category,
+    qty: parseInt(r.quantity, 10) || 0,
+    amount: parseFloat(r.total_amount) || 0,
+    date: od, dateStr: r.order_date || '',
+    delivered: dd,
+    deliveryMin: (od && dd) ? (dd - od) / 60000 : null,
+    status: r.order_status, payment: r.payment_method,
+    rating: r.rating === '' || r.rating == null ? null : parseFloat(r.rating),
+  };
+}
+
+function addRows(rawRows, markNew) {
+  const rows = rawRows.map(normalize).filter(r => r.id && r.date && !isNaN(r.date));
+  for (const r of rows) {
+    if (markNew) newIds.add(r.id);
+    if (r.id > maxOrderId) maxOrderId = r.id;
   }
+  ALL = ALL.concat(rows);
+  return rows.length;
+}
+
+// ── Loading: MySQL API first, CSV fallback ───────────────────
+async function init() {
+  try {
+    const res = await fetch(API_URL + '?after_id=0', { cache: 'no-store' });
+    if (!res.ok) throw new Error('API ' + res.status);
+    const json = await res.json();
+    addRows(json.orders, false);
+    mode = 'live';
+    start();
+    setInterval(poll, POLL_MS);
+  } catch (e) {
+    Papa.parse(CSV_PATH, {
+      download: true, header: true, skipEmptyLines: true,
+      complete: res => { addRows(res.data, false); mode = 'csv'; start(); },
+      error: () => {
+        document.getElementById('loading').innerHTML =
+          '<p style="color:var(--red);padding:20px;text-align:center">' +
+          '⚠️ Could not load data.<br><small>Start <code>python dashboard/server.py</code> from the project root ' +
+          'and open http://127.0.0.1:8050</small></p>';
+      }
+    });
+  }
+}
+
+async function poll() {
+  try {
+    const res = await fetch(API_URL + '?after_id=' + maxOrderId, { cache: 'no-store' });
+    if (!res.ok) throw new Error();
+    const json = await res.json();
+    setMode('live');
+    const n = addRows(json.orders, true);
+    if (n) { sessionNew += n; render(true); }
+    else   { renderClockOnly(); }
+  } catch (e) {
+    setMode('offline');
+  }
+}
+
+function setMode(m) {
+  const badge = document.getElementById('mode-badge');
+  const text  = document.getElementById('mode-text');
+  badge.classList.toggle('live', m === 'live');
+  text.textContent = m === 'live' ? 'LIVE' : m === 'offline' ? 'RECONNECTING' : 'STATIC CSV';
+  badge.title = m === 'live' ? 'Reading MySQL warehouse, checking for new orders every 5 s'
+              : m === 'offline' ? 'Lost connection to dashboard/server.py, retrying'
+              : 'Reading the raw CSV file. Run dashboard/server.py for live MySQL data.';
+}
+
+// ── Filters ──────────────────────────────────────────────────
+function latestDate() { let m = 0; for (const r of ALL) if (r.date > m) m = r.date; return m ? new Date(m) : new Date(); }
+
+function filtered() {
+  let from = null;
+  if (filters.range !== 'all') from = new Date(latestDate().getTime() - parseInt(filters.range, 10) * 86400000);
+  return ALL.filter(r =>
+    (!from || r.date >= from) &&
+    (!filters.restaurant || r.restaurant === filters.restaurant) &&
+    (!filters.city || r.city === filters.city) &&
+    (!filters.status || r.status === filters.status));
+}
+
+function fillSelect(id, values, current) {
+  const el = document.getElementById(id);
+  const first = el.options[0].outerHTML;
+  el.innerHTML = first + values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+  el.value = current;
+}
+
+function refreshFilterOptions() {
+  const uniq = k => [...new Set(ALL.map(r => r[k]).filter(Boolean))].sort();
+  fillSelect('f-restaurant', uniq('restaurant'), filters.restaurant);
+  fillSelect('f-city', uniq('city'), filters.city);
+  fillSelect('f-status', STATUS_ORDER.filter(s => ALL.some(r => r.status === s)), filters.status);
+}
+
+function setFilter(key, value) {
+  filters[key] = filters[key] === value ? '' : value;   // clicking the active one clears it
+  document.getElementById('f-' + key).value = filters[key];
+  render(false);
+}
+
+for (const key of ['range', 'restaurant', 'city', 'status']) {
+  document.getElementById('f-' + key).addEventListener('change', e => { filters[key] = e.target.value; render(false); });
+}
+document.getElementById('f-reset').addEventListener('click', () => {
+  Object.assign(filters, { range: 'all', restaurant: '', city: '', status: '' });
+  refreshFilterOptions(); render(false);
 });
 
-function buildDashboard(rows) {
-  // ── Aggregate ────────────────────────────────────────────
-  const totalRev   = rows.reduce((s, r) => s + parseFloat(r.total_amount||0), 0);
-  const totalOrds  = rows.length;
-  const delivered  = rows.filter(r => r.order_status === 'Delivered').length;
-  const cancelled  = rows.filter(r => r.order_status === 'Cancelled').length;
-  const pending    = rows.filter(r => r.order_status === 'Pending').length;
-  const aov        = totalRev / totalOrds;
-  const rate       = (delivered / totalOrds * 100).toFixed(1);
+// ── KPI count-up ─────────────────────────────────────────────
+const kpiState = {};
+function animateKpi(id, value, format) {
+  const el = document.getElementById(id);
+  const from = kpiState[id] ?? 0;
+  kpiState[id] = value;
+  if (from === value) { el.textContent = format(value); return; }
+  if (from && value > from) {
+    const card = el.closest('.kpi-card');
+    card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 900);
+  }
+  const t0 = performance.now(), dur = 700;
+  const step = t => {
+    const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+    el.textContent = format(from + (value - from) * e);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
 
-  // ── KPI Cards ────────────────────────────────────────────
-  document.getElementById('kpi-revenue').textContent = $fmt(totalRev);
-  document.getElementById('kpi-orders').textContent  = totalOrds;
-  document.getElementById('kpi-aov').textContent     = $fmt(aov);
-  document.getElementById('kpi-rate').textContent    = rate + '%';
-  document.getElementById('kpi-rev-delta').textContent = '▲ +18.3% vs prev period';
-  document.getElementById('kpi-ord-delta').textContent = '▲ +' + totalOrds + ' total orders tracked';
+// ── Chart helpers ────────────────────────────────────────────
+function upsertChart(key, canvasId, config) {
+  if (charts[key]) {
+    charts[key].data = config.data;
+    if (config.options) charts[key].options = config.options;
+    charts[key].update();
+  } else {
+    charts[key] = new Chart(document.getElementById(canvasId), config);
+  }
+  return charts[key];
+}
+const sumBy = (rows, key) => { const m = {}; for (const r of rows) m[r[key]] = (m[r[key]] || 0) + r.amount; return m; };
+const countBy = (rows, key) => { const m = {}; for (const r of rows) m[r[key]] = (m[r[key]] || 0) + 1; return m; };
+const moneyTip = { callbacks: { label: c => ' ' + $fmt(c.parsed[c.chart.options.indexAxis === 'y' ? 'x' : 'y']) } };
+
+// ── Render ───────────────────────────────────────────────────
+function start() {
+  document.getElementById('loading').style.display = 'none';
+  setMode(mode);
+  if (mode === 'live') {
+    document.querySelectorAll('.pf-arrow').forEach(a => a.classList.add('flow'));
+  }
+  refreshFilterOptions();
+  render(false);
+  setInterval(renderClockOnly, 1000);
+}
+
+function render(fromPoll) {
+  if (fromPoll) refreshFilterOptions();
+  const rows = filtered();
+  const totalRev  = rows.reduce((s, r) => s + r.amount, 0);
+  const totalOrds = rows.length;
+  const st = countBy(rows, 'status');
+  const delivered = st.Delivered || 0;
+  const aov  = totalOrds ? totalRev / totalOrds : 0;
+  const rate = totalOrds ? delivered / totalOrds * 100 : 0;
+
+  // ── Filter note
+  const active = [filters.restaurant, filters.city, filters.status].filter(Boolean);
+  document.getElementById('filter-note').innerHTML =
+    `Showing <b>${totalOrds.toLocaleString()}</b> of ${ALL.length.toLocaleString()} orders` +
+    (filters.range !== 'all' ? ` · last ${filters.range === '1' ? '24 h' : filters.range + ' days'} of data` : '') +
+    (active.length ? ' · ' + active.map(esc).join(' · ') : '');
+
+  // ── KPI Cards (original four)
+  animateKpi('kpi-revenue', totalRev, $fmt);
+  animateKpi('kpi-orders', totalOrds, v => Math.round(v).toLocaleString());
+  animateKpi('kpi-aov', aov, $fmt);
+  animateKpi('kpi-rate', rate, v => v.toFixed(1) + '%');
+
+  // month-over-month revenue, using the two latest calendar months
+  const revByMonth = {};
+  for (const r of rows) { const m = r.dateStr.slice(0,7); revByMonth[m] = (revByMonth[m] || 0) + r.amount; }
+  const months = fillMonths(Object.keys(revByMonth));
+  const revDelta = document.getElementById('kpi-rev-delta');
+  if (months.length >= 2) {
+    const cur = revByMonth[months.at(-1)] || 0, prev = revByMonth[months.at(-2)] || 0;
+    if (prev > 0) {
+      const pct = (cur - prev) / prev * 100;
+      revDelta.textContent = `${pct >= 0 ? '▲' : '▼'} ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% vs previous month`;
+      revDelta.className = 'kpi-delta ' + (pct >= 0 ? 'up' : 'down');
+    } else {
+      revDelta.textContent = `${$fmt(cur)} this month · no orders the month before`;
+      revDelta.className = 'kpi-delta';
+    }
+  } else { revDelta.textContent = 'Single month of data'; revDelta.className = 'kpi-delta'; }
+
+  const ordDelta = document.getElementById('kpi-ord-delta');
+  if (mode === 'live') {
+    ordDelta.textContent = sessionNew ? `▲ +${sessionNew.toLocaleString()} new since you opened this page` : 'Watching for new orders…';
+    ordDelta.className = 'kpi-delta ' + (sessionNew ? 'up' : '');
+  } else {
+    ordDelta.textContent = `${totalOrds.toLocaleString()} total orders tracked`;
+    ordDelta.className = 'kpi-delta';
+  }
   const rateEl = document.getElementById('kpi-rate-delta');
-  rateEl.textContent = rate >= 80 ? '✓ Healthy delivery rate' : '⚠ Below target';
+  rateEl.textContent = rate >= 80 ? '✓ Healthy delivery rate' : '⚠ Below 80% target';
   rateEl.className   = 'kpi-delta ' + (rate >= 80 ? 'up' : 'down');
 
-  // ── Monthly Revenue ──────────────────────────────────────
-  const revByMonth = {};
-  rows.forEach(r => {
-    const m = r.order_date ? r.order_date.slice(0,7) : 'Unknown';
-    revByMonth[m] = (revByMonth[m] || 0) + parseFloat(r.total_amount||0);
-  });
-  const months = Object.keys(revByMonth).sort();
-  const monthLabels = months.map(m => {
-    const [y, mo] = m.split('-');
-    return new Date(y, mo-1).toLocaleString('en-US', {month:'short', year:'2-digit'});
-  });
+  // ── KPI Cards (new four)
+  const customers = new Set(rows.map(r => r.email)).size;
+  animateKpi('kpi-customers', customers, v => Math.round(v).toLocaleString());
+  document.getElementById('kpi-customers-sub').textContent =
+    customers ? `${(totalOrds / customers).toFixed(2)} orders per customer` : 'No customers in range';
+  const rated = rows.filter(r => r.rating != null);
+  const avgRating = rated.length ? rated.reduce((s, r) => s + r.rating, 0) / rated.length : 0;
+  animateKpi('kpi-rating', avgRating, v => v ? v.toFixed(2) + ' ★' : '—');
+  document.getElementById('kpi-rating-sub').textContent = `${rated.length.toLocaleString()} rated orders`;
+  const timed = rows.filter(r => r.deliveryMin != null && r.deliveryMin > 0);
+  const avgDel = timed.length ? timed.reduce((s, r) => s + r.deliveryMin, 0) / timed.length : 0;
+  animateKpi('kpi-delivery', avgDel, v => v ? v.toFixed(0) + ' min' : '—');
 
-  new Chart(document.getElementById('revenueChart'), {
+  // ── Monthly Revenue (gaps filled with zero so time is not compressed)
+  upsertChart('revenue', 'revenueChart', {
     type: 'line',
     data: {
-      labels: monthLabels,
+      labels: months.map(m => { const [y, mo] = m.split('-'); return new Date(y, mo-1).toLocaleString('en-US', {month:'short', year:'2-digit'}); }),
       datasets: [{
-        label: 'Revenue',
-        data: months.map(m => revByMonth[m]),
-        borderColor: '#6c63ff',
-        backgroundColor: 'rgba(108,99,255,0.12)',
-        borderWidth: 2.5,
-        pointRadius: 4,
-        pointBackgroundColor: '#6c63ff',
-        fill: true,
-        tension: 0.4,
+        label: 'Revenue', data: months.map(m => revByMonth[m] || 0),
+        borderColor: ACCENT, backgroundColor: 'rgba(108,99,255,0.12)',
+        borderWidth: 2, pointRadius: months.length > 18 ? 2 : 4, pointHoverRadius: 6,
+        pointBackgroundColor: ACCENT, fill: true, tension: 0.35,
       }]
     },
-    options: { plugins: { legend: { display: false } }, scales: {
-      y: { grid: { color: '#2e3452' }, ticks: { callback: v => '$' + v.toFixed(0) } },
-      x: { grid: { color: '#2e3452' } }
-    }}
+    options: {
+      interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: false }, tooltip: moneyTip },
+      scales: {
+        y: { beginAtZero: true, grid: { color: GRID }, ticks: { callback: v => $short(v) } },
+        x: { grid: { color: GRID } }
+      }
+    }
   });
 
-  // ── Status Donut ─────────────────────────────────────────
-  new Chart(document.getElementById('statusChart'), {
+  // ── Status Donut (status palette, fixed order, click to filter)
+  const stLabels = STATUS_ORDER.filter(s => st[s]);
+  upsertChart('status', 'statusChart', {
     type: 'doughnut',
-    data: {
-      labels: ['Delivered', 'Cancelled', 'Pending'],
-      datasets: [{
-        data: [delivered, cancelled, pending],
-        backgroundColor: ['#00d4aa','#ef4444','#ffd166'],
-        borderWidth: 2,
-        borderColor: '#21263a',
-        hoverOffset: 6,
-      }]
-    },
+    data: { labels: stLabels, datasets: [{
+      data: stLabels.map(s => st[s]), backgroundColor: stLabels.map(s => STATUS_COLORS[s]),
+      borderWidth: 2, borderColor: CARD, hoverOffset: 6 }] },
     options: {
       cutout: '68%',
-      plugins: { legend: { position: 'bottom', labels: { padding: 16, boxWidth: 12 } } }
+      onClick: (e, els, chart) => els.length && setFilter('status', chart.data.labels[els[0].index]),
+      plugins: {
+        legend: { position: 'bottom', labels: { padding: 16, boxWidth: 12 } },
+        tooltip: { callbacks: { label: c => ` ${c.label}: ${c.parsed.toLocaleString()} (${(c.parsed / totalOrds * 100).toFixed(1)}%)` } }
+      }
     }
   });
 
-  // ── Revenue by Restaurant (horizontal bar) ───────────────
-  const revByRest = {};
-  rows.forEach(r => { revByRest[r.restaurant_name] = (revByRest[r.restaurant_name]||0) + parseFloat(r.total_amount||0); });
-  const sortedRest = Object.entries(revByRest).sort((a,b) => b[1]-a[1]);
+  renderDaily(rows);
+  renderDeliveryHist(timed);
 
-  new Chart(document.getElementById('restaurantChart'), {
+  // ── Revenue by Restaurant (horizontal bar, click to filter)
+  const sortedRest = Object.entries(sumBy(rows, 'restaurant')).sort((a,b) => b[1]-a[1]);
+  upsertChart('restaurant', 'restaurantChart', {
     type: 'bar',
-    data: {
-      labels: sortedRest.map(e => e[0]),
-      datasets: [{ label: 'Revenue', data: sortedRest.map(e => e[1]),
-        backgroundColor: PALETTE, borderRadius: 6, borderSkipped: false }]
-    },
+    data: { labels: sortedRest.map(e => e[0]), datasets: [{ label: 'Revenue', data: sortedRest.map(e => e[1]),
+      backgroundColor: sortedRest.map(e => !filters.restaurant || e[0] === filters.restaurant ? ACCENT : MUTED_BAR),
+      borderRadius: 4, borderSkipped: false, maxBarThickness: 18 }] },
     options: {
       indexAxis: 'y',
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { color: '#2e3452' }, ticks: { callback: v => '$' + v } },
-        y: { grid: { display: false } }
-      }
+      onClick: (e, els, chart) => els.length && setFilter('restaurant', chart.data.labels[els[0].index]),
+      plugins: { legend: { display: false }, tooltip: moneyTip },
+      scales: { x: { grid: { color: GRID }, ticks: { callback: v => $short(v) } }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } } }
     }
   });
 
-  // ── Revenue by Category ──────────────────────────────────
-  const revByCat = {};
-  rows.forEach(r => { revByCat[r.category] = (revByCat[r.category]||0) + parseFloat(r.total_amount||0); });
-  const sortedCat = Object.entries(revByCat).sort((a,b) => b[1]-a[1]);
-
-  new Chart(document.getElementById('categoryChart'), {
+  // ── Revenue by Category
+  const sortedCat = Object.entries(sumBy(rows, 'category')).sort((a,b) => b[1]-a[1]);
+  upsertChart('category', 'categoryChart', {
     type: 'bar',
-    data: {
-      labels: sortedCat.map(e => e[0]),
-      datasets: [{ label: 'Revenue', data: sortedCat.map(e => e[1]),
-        backgroundColor: PALETTE.slice(2), borderRadius: 6, borderSkipped: false }]
-    },
+    data: { labels: sortedCat.map(e => e[0]), datasets: [{ label: 'Revenue', data: sortedCat.map(e => e[1]),
+      backgroundColor: '#00a888', borderRadius: 4, borderSkipped: false, maxBarThickness: 28 }] },
     options: {
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { grid: { color: '#2e3452' }, ticks: { callback: v => '$' + v } },
-        x: { grid: { display: false } }
-      }
+      plugins: { legend: { display: false }, tooltip: moneyTip },
+      scales: { y: { grid: { color: GRID }, ticks: { callback: v => $short(v) } }, x: { grid: { display: false } } }
     }
   });
 
-  // ── Payment Methods ──────────────────────────────────────
-  const payCount = {};
-  rows.forEach(r => { payCount[r.payment_method] = (payCount[r.payment_method]||0) + 1; });
-
-  new Chart(document.getElementById('paymentChart'), {
+  // ── Payment Methods (stable color per method)
+  const payCount = countBy(rows, 'payment');
+  const payLabels = Object.keys(payCount).sort();
+  payLabels.forEach(p => { if (!colorOf[p]) colorOf[p] = SERIES[Object.keys(colorOf).length % SERIES.length]; });
+  upsertChart('payment', 'paymentChart', {
     type: 'pie',
-    data: {
-      labels: Object.keys(payCount),
-      datasets: [{ data: Object.values(payCount),
-        backgroundColor: PALETTE, borderWidth: 2, borderColor: '#21263a' }]
-    },
-    options: { plugins: { legend: { position: 'bottom', labels: { padding: 10, boxWidth: 10 } } } }
+    data: { labels: payLabels, datasets: [{ data: payLabels.map(p => payCount[p]),
+      backgroundColor: payLabels.map(p => colorOf[p]), borderWidth: 2, borderColor: CARD }] },
+    options: { plugins: {
+      legend: { position: 'bottom', labels: { padding: 10, boxWidth: 10 } },
+      tooltip: { callbacks: { label: c => ` ${c.label}: ${c.parsed.toLocaleString()} (${(c.parsed / totalOrds * 100).toFixed(1)}%)` } }
+    } }
   });
 
-  // ── Average Rating by Restaurant ─────────────────────────
-  const ratingsMap = {};
-  rows.forEach(r => {
-    if (r.rating) {
-      if (!ratingsMap[r.restaurant_name]) ratingsMap[r.restaurant_name] = [];
-      ratingsMap[r.restaurant_name].push(parseFloat(r.rating));
-    }
-  });
-  const avgRatings = Object.entries(ratingsMap).map(([k,v]) =>
-    [k, parseFloat((v.reduce((s,x)=>s+x,0)/v.length).toFixed(2))]);
-  avgRatings.sort((a,b) => b[1]-a[1]);
+  renderHeatmap(rows);
 
-  new Chart(document.getElementById('ratingChart'), {
+  // ── Top food items
+  const topItems = Object.entries(sumBy(rows, 'item')).sort((a,b) => b[1]-a[1]).slice(0, 10);
+  upsertChart('items', 'itemsChart', {
     type: 'bar',
-    data: {
-      labels: avgRatings.map(e => e[0]),
-      datasets: [{
-        label: 'Avg Rating',
-        data: avgRatings.map(e => e[1]),
-        backgroundColor: avgRatings.map(e => e[1]>=4.5?'#00d4aa':e[1]>=4?'#6c63ff':'#ffd166'),
-        borderRadius: 6, borderSkipped: false
-      }]
-    },
+    data: { labels: topItems.map(e => e[0]), datasets: [{ label: 'Revenue', data: topItems.map(e => e[1]),
+      backgroundColor: '#338ced', borderRadius: 4, borderSkipped: false, maxBarThickness: 16 }] },
     options: {
-      plugins: { legend: { display: false } },
-      scales: {
-        y: { min: 3, max: 5, grid: { color: '#2e3452' } },
-        x: { grid: { display: false } }
-      }
+      indexAxis: 'y', maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: moneyTip },
+      scales: { x: { grid: { color: GRID }, ticks: { callback: v => $short(v) } }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } } }
     }
   });
 
-  // ── Orders by City ────────────────────────────────────────
-  const cityCount = {};
-  rows.forEach(r => { cityCount[r.restaurant_city] = (cityCount[r.restaurant_city]||0) + 1; });
-  const sortedCities = Object.entries(cityCount).sort((a,b) => b[1]-a[1]);
-
-  new Chart(document.getElementById('cityChart'), {
-    type: 'doughnut',
-    data: {
-      labels: sortedCities.map(e => e[0]),
-      datasets: [{ data: sortedCities.map(e => e[1]),
-        backgroundColor: PALETTE, borderWidth: 2, borderColor: '#21263a', hoverOffset: 6 }]
-    },
+  // ── Average Rating by Restaurant
+  const ratingsMap = {};
+  for (const r of rated) (ratingsMap[r.restaurant] ||= []).push(r.rating);
+  const avgRatings = Object.entries(ratingsMap)
+    .map(([k, v]) => [k, parseFloat((v.reduce((s, x) => s + x, 0) / v.length).toFixed(2))])
+    .sort((a,b) => b[1]-a[1]);
+  upsertChart('rating', 'ratingChart', {
+    type: 'bar',
+    data: { labels: avgRatings.map(e => e[0]), datasets: [{ label: 'Avg Rating', data: avgRatings.map(e => e[1]),
+      backgroundColor: avgRatings.map(e => e[1] >= 4.5 ? '#00d4aa' : e[1] >= 4 ? ACCENT : '#ffd166'),
+      borderRadius: 4, borderSkipped: false, maxBarThickness: 40 }] },
     options: {
-      cutout: '55%',
-      plugins: { legend: { position: 'right', labels: { padding: 12, boxWidth: 10 } } }
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.y.toFixed(2)} ★ (${ratingsMap[c.label].length.toLocaleString()} ratings)` } } },
+      scales: { y: { min: 3, max: 5, grid: { color: GRID } }, x: { grid: { display: false } } }
     }
   });
 
-  // ── Recent Orders Table ──────────────────────────────────
-  const recent = [...rows].sort((a,b) => b.order_date.localeCompare(a.order_date)).slice(0,15);
-  const tbody = document.getElementById('orders-table-body');
-  tbody.innerHTML = recent.map(r => {
-    const statusClass = r.order_status.toLowerCase();
-    const stars = r.rating ? '★'.repeat(parseInt(r.rating)) + '☆'.repeat(5-parseInt(r.rating)) : '—';
-    return `<tr>
-      <td><b>#${r.order_id}</b></td>
-      <td>${r.customer_name}</td>
-      <td>${r.restaurant_name}</td>
-      <td>${r.food_item}</td>
-      <td>${r.quantity}</td>
-      <td><b>${$fmt(parseFloat(r.total_amount))}</b></td>
-      <td><span class="status-pill ${statusClass}">${r.order_status}</span></td>
-      <td style="color:#ffd166">${stars}</td>
-      <td style="color:var(--muted)">${r.order_date.slice(0,10)}</td>
-    </tr>`;
-  }).join('');
+  // ── Orders by City (bar: 10 cities is too many slices for a donut; click to filter)
+  const sortedCities = Object.entries(countBy(rows, 'city')).sort((a,b) => b[1]-a[1]);
+  upsertChart('city', 'cityChart', {
+    type: 'bar',
+    data: { labels: sortedCities.map(e => e[0]), datasets: [{ label: 'Orders', data: sortedCities.map(e => e[1]),
+      backgroundColor: sortedCities.map(e => !filters.city || e[0] === filters.city ? '#e76624' : MUTED_BAR),
+      borderRadius: 4, borderSkipped: false, maxBarThickness: 18 }] },
+    options: {
+      indexAxis: 'y',
+      onClick: (e, els, chart) => els.length && setFilter('city', chart.data.labels[els[0].index]),
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.x.toLocaleString()} orders` } } },
+      scales: { x: { grid: { color: GRID } }, y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } } }
+    }
+  });
+
+  renderTopCustomers(rows);
+  renderRecent(rows);
+  renderLive(rows);
 
   document.getElementById('last-updated').textContent =
-    `${totalOrds} orders loaded · Last updated: ${new Date().toLocaleDateString()}`;
+    `${ALL.length.toLocaleString()} orders loaded from ${mode === 'live' ? 'MySQL warehouse' : 'data/raw/food_orders_raw.csv'}` +
+    ` · Last updated: ${new Date().toLocaleTimeString()}`;
+  newIds.clear();
 }
+
+function fillMonths(keys) {
+  if (!keys.length) return [];
+  keys.sort();
+  const out = [];
+  let [y, m] = keys[0].split('-').map(Number);
+  const [ey, em] = keys.at(-1).split('-').map(Number);
+  while (y < ey || (y === ey && m <= em)) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
+
+// ── Daily orders + 7-day moving average ──────────────────────
+function renderDaily(rows) {
+  const byDay = {};
+  for (const r of rows) { const d = r.dateStr.slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
+  let days = Object.keys(byDay).sort();
+  // show the most recent 120 days that have data, with gaps filled
+  if (days.length) {
+    const end = new Date(days.at(-1) + 'T00:00:00');
+    let start = new Date(days[0] + 'T00:00:00');
+    const minStart = new Date(end.getTime() - 119 * 86400000);
+    if (start < minStart) start = minStart;
+    days = [];
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      days.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`);
+    }
+  }
+  const counts = days.map(d => byDay[d] || 0);
+  const ma = counts.map((_, i) => i < 6 ? null : counts.slice(i - 6, i + 1).reduce((s, x) => s + x, 0) / 7);
+  upsertChart('daily', 'dailyChart', {
+    type: 'bar',
+    data: {
+      labels: days.map(d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', {month:'short', day:'numeric'})),
+      datasets: [
+        { type: 'line', label: '7-day average', data: ma, borderColor: '#00d4aa', borderWidth: 2,
+          pointRadius: 0, pointHoverRadius: 5, tension: 0.3, spanGaps: true, order: 0 },
+        { type: 'bar', label: 'Orders per day', data: counts, backgroundColor: MUTED_BAR,
+          hoverBackgroundColor: ACCENT, borderRadius: 2, barPercentage: 1, categoryPercentage: 0.9, order: 1 },
+      ]
+    },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'top', align: 'end', labels: { boxWidth: 10, padding: 12 } },
+        tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y == null ? '—' : c.parsed.y.toFixed(c.datasetIndex === 0 ? 1 : 0)}` } }
+      },
+      scales: {
+        y: { beginAtZero: true, grid: { color: GRID } },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } }
+      }
+    }
+  });
+}
+
+// ── Delivery time histogram (5-minute bins) ──────────────────
+function renderDeliveryHist(timed) {
+  const bins = {};
+  for (const r of timed) { const b = Math.floor(r.deliveryMin / 5) * 5; bins[b] = (bins[b] || 0) + 1; }
+  const keys = Object.keys(bins).map(Number).sort((a, b) => a - b);
+  const lo = keys[0] ?? 0, hi = keys.at(-1) ?? 0;
+  const labels = [], data = [];
+  for (let b = lo; b <= hi; b += 5) { labels.push(`${b}–${b + 5}`); data.push(bins[b] || 0); }
+  upsertChart('delivery', 'deliveryChart', {
+    type: 'bar',
+    data: { labels, datasets: [{ label: 'Orders', data, backgroundColor: '#e24d8b', borderRadius: 4,
+      borderSkipped: false, barPercentage: 0.95, categoryPercentage: 0.95 }] },
+    options: {
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: c => c[0].label + ' minutes', label: c => ` ${c.parsed.y.toLocaleString()} deliveries` } } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: GRID } },
+        x: { grid: { display: false }, title: { display: true, text: 'minutes', color: '#8892b0' }, ticks: { maxRotation: 0, autoSkip: true } }
+      }
+    }
+  });
+}
+
+// ── Heatmap: weekday × hour (single-hue sequential ramp) ─────
+const HEAT_LO = [27, 36, 64], HEAT_HI = [157, 200, 247];   // dark navy → light blue (more = lighter on dark)
+function heatColor(t) {
+  if (t <= 0) return '#1a1d27';
+  const c = HEAT_LO.map((lo, i) => Math.round(lo + (HEAT_HI[i] - lo) * Math.pow(t, 0.8)));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+document.getElementById('heat-bar').style.background =
+  `linear-gradient(90deg, ${heatColor(0.02)}, ${heatColor(0.5)}, ${heatColor(1)})`;
+
+function renderHeatmap(rows) {
+  const grid = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  for (const r of rows) grid[r.date.getDay()][r.date.getHours()]++;
+  const max = Math.max(1, ...grid.flat());
+  const hours = [...Array(24).keys()];
+  let html = '<div></div>' + hours.map(h => `<div class="collab">${h % 3 === 0 ? h : ''}</div>`).join('');
+  for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+    html += `<div class="rowlab">${DAYS[d]}</div>`;
+    html += hours.map(h => `<div class="cell" style="background:${heatColor(grid[d][h] / max)}" data-tip="${DAYS[d]} ${String(h).padStart(2,'0')}:00–${String(h).padStart(2,'0')}:59 · ${grid[d][h].toLocaleString()} orders"></div>`).join('');
+  }
+  document.getElementById('heatmap').innerHTML = html;
+  document.getElementById('heat-max').textContent = `(max ${max.toLocaleString()} / hour slot)`;
+}
+
+const tip = document.getElementById('tooltip');
+document.getElementById('heatmap').addEventListener('mousemove', e => {
+  const t = e.target.dataset && e.target.dataset.tip;
+  if (!t) { tip.style.opacity = 0; return; }
+  tip.textContent = t;
+  tip.style.left = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (e.clientY - 34) + 'px';
+  tip.style.opacity = 1;
+});
+document.getElementById('heatmap').addEventListener('mouseleave', () => { tip.style.opacity = 0; });
+
+// ── Top customers ────────────────────────────────────────────
+function renderTopCustomers(rows) {
+  const by = {};
+  for (const r of rows) {
+    const c = by[r.email] ||= { name: r.customer, orders: 0, spend: 0, last: r.date, rest: {} };
+    c.orders++; c.spend += r.amount;
+    if (r.date > c.last) c.last = r.date;
+    c.rest[r.restaurant] = (c.rest[r.restaurant] || 0) + 1;
+  }
+  const top = Object.values(by).sort((a, b) => b.spend - a.spend).slice(0, 10);
+  const maxSpend = top[0]?.spend || 1;
+  document.getElementById('customers-table-body').innerHTML = top.map((c, i) => {
+    const fav = Object.entries(c.rest).sort((a, b) => b[1] - a[1])[0][0];
+    return `<tr>
+      <td style="color:var(--muted)">${i + 1}</td>
+      <td><b>${esc(c.name)}</b></td>
+      <td class="num">${c.orders}</td>
+      <td><span class="meter" style="width:${Math.max(4, c.spend / maxSpend * 120)}px"></span><b>${$fmt(c.spend)}</b></td>
+      <td>${esc(fav)}</td>
+      <td style="color:var(--muted)">${c.last.toLocaleDateString()}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" style="color:var(--muted)">No orders match the filters.</td></tr>';
+}
+
+// ── Recent orders table ──────────────────────────────────────
+function renderRecent(rows) {
+  const recent = [...rows].sort((a, b) => b.date - a.date || b.id - a.id).slice(0, 15);
+  document.getElementById('orders-table-body').innerHTML = recent.map(r => {
+    const stars = r.rating ? '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating) : '—';
+    return `<tr class="${newIds.has(r.id) ? 'new' : ''}">
+      <td><b>#${r.id}</b></td>
+      <td>${esc(r.customer)}</td>
+      <td>${esc(r.restaurant)}</td>
+      <td>${esc(r.item)}</td>
+      <td>${r.qty}</td>
+      <td><b>${$fmt(r.amount)}</b></td>
+      <td><span class="status-pill ${esc((r.status || '').toLowerCase())}">${esc(r.status)}</span></td>
+      <td style="color:#ffd166">${stars}</td>
+      <td style="color:var(--muted)">${esc(r.dateStr.slice(0, 16))}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ── Live section: feed, orders/minute, last-60-min KPI ───────
+let lastRows = [];
+function renderLive(rows) {
+  lastRows = rows;
+  const recent = [...rows].sort((a, b) => b.date - a.date || b.id - a.id).slice(0, 5);
+  document.getElementById('feed').innerHTML = recent.map(r => `
+    <li class="${newIds.has(r.id) ? 'new' : ''}">
+      <span class="who">#${r.id} · ${esc(r.customer)}</span>
+      <span class="amt">${$fmt(r.amount)}</span>
+      <span class="what">${r.qty}× ${esc(r.item)} · ${esc(r.restaurant)} · <span class="status-pill ${esc((r.status || '').toLowerCase())}" style="padding:0 6px">${esc(r.status)}</span></span>
+      <span class="ago" data-ts="${r.date.getTime()}">${ago(r.date)}</span>
+    </li>`).join('');
+  document.getElementById('feed-hint').textContent = mode === 'live' ? 'updates every 5 s' : 'static CSV · newest first';
+  renderMinuteChart();
+}
+
+function renderMinuteChart() {
+  const now = Date.now();
+  const startMin = Math.floor(now / 60000) - 29;
+  const counts = new Array(30).fill(0);
+  let lastHour = 0;
+  const hourBuckets = new Array(12).fill(0);  // 5-minute buckets for the sparkline
+  for (const r of lastRows) {
+    const t = r.date.getTime();
+    const i = Math.floor(t / 60000) - startMin;
+    if (i >= 0 && i < 30) counts[i]++;
+    const age = now - t;
+    if (age >= 0 && age < 3600000) { lastHour++; hourBuckets[11 - Math.floor(age / 300000)]++; }
+  }
+  const any = counts.some(c => c > 0);
+  document.getElementById('opm-empty').classList.toggle('show', !any);
+  const total30 = counts.reduce((s, c) => s + c, 0);
+  document.getElementById('opm-hint').textContent = any ? `${total30} orders · ${(total30 / 30).toFixed(1)}/min avg` : '';
+  const labels = counts.map((_, i) => new Date((startMin + i) * 60000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  const cfg = {
+    type: 'bar',
+    data: { labels, datasets: [{ label: 'Orders', data: counts,
+      backgroundColor: counts.map((_, i) => i === 29 ? '#00d4aa' : ACCENT), borderRadius: 4, borderSkipped: false, maxBarThickness: 22 }] },
+    options: {
+      maintainAspectRatio: false, animation: { duration: 400 },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.y} orders` + (c.dataIndex === 29 ? ' (this minute so far)' : '') } } },
+      scales: {
+        y: { beginAtZero: true, grid: { color: GRID }, ticks: { precision: 0 }, display: any },
+        x: { grid: { display: false }, ticks: { maxTicksLimit: 6, maxRotation: 0 }, display: any }
+      }
+    }
+  };
+  // only redraw when the numbers or minute changed, so the clock tick stays cheap
+  const sig = labels[29] + counts.join(',');
+  if (renderMinuteChart.sig !== sig) { renderMinuteChart.sig = sig; upsertChart('opm', 'opmChart', cfg); }
+
+  animateKpi('kpi-hour', lastHour, v => Math.round(v).toLocaleString());
+  document.getElementById('kpi-hour-sub').textContent =
+    lastHour ? `${(lastHour / 60).toFixed(2)} orders / minute` : (mode === 'live' ? 'Waiting for live orders' : 'No recent orders (static CSV)');
+  const sparkSig = hourBuckets.join(',');
+  if (renderMinuteChart.spark !== sparkSig) {
+    renderMinuteChart.spark = sparkSig;
+    upsertChart('spark', 'hourSpark', {
+      type: 'line',
+      data: { labels: hourBuckets.map((_, i) => i), datasets: [{ data: hourBuckets, borderColor: '#00d4aa', borderWidth: 2,
+        pointRadius: 0, fill: true, backgroundColor: 'rgba(0,212,170,0.12)', tension: 0.35 }] },
+      options: { responsive: false, animation: false, events: [], plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { x: { display: false }, y: { display: false, beginAtZero: true } } }
+    });
+  }
+}
+
+function renderClockOnly() {
+  document.querySelectorAll('.feed .ago').forEach(el => { el.textContent = ago(new Date(+el.dataset.ts)); });
+  renderMinuteChart();
+}
+
+init();
 </script>
 </body>
 </html>

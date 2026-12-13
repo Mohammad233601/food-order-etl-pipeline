@@ -3,7 +3,7 @@
 # Usage: make <target>
 # ============================================================
 
-.PHONY: help install generate run test clean
+.PHONY: help install generate run live dashboard test clean
 
 help:
 	@echo ""
@@ -12,6 +12,8 @@ help:
 	@echo "  make install    Install Python dependencies"
 	@echo "  make generate   Generate 200 sample orders"
 	@echo "  make run        Run the full ETL pipeline"
+	@echo "  make dashboard  Serve the live HTML dashboard on http://127.0.0.1:8050"
+	@echo "  make live       Stream live orders into the warehouse (Ctrl+C to stop)"
 	@echo "  make test       Run unit tests"
 	@echo "  make clean      Remove logs and cache files"
 	@echo ""
@@ -29,6 +31,13 @@ generate:
 run:
 	@echo "Running ETL pipeline..."
 	cd etl && python pipeline.py
+
+live:
+	@echo "Streaming live orders (Ctrl+C to stop)..."
+	python scripts/live_simulator.py
+
+dashboard:
+	python dashboard/server.py
 
 test:
 	@echo "Running tests..."

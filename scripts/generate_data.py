@@ -8,6 +8,8 @@ data/raw/food_orders_raw.csv
 Usage:
     python scripts/generate_data.py              # generates 200 rows (default)
     python scripts/generate_data.py --rows 500   # generates 500 rows
+    python scripts/generate_data.py --rows 20000 --customers 20000
+                                                 # 20,000 orders from 20,000 customers
 
 This script uses only the Python standard library — no pip install needed.
 """
@@ -99,6 +101,45 @@ CUSTOMERS = [
     ("Diana Collins","diana@email.com","555-1030","113 Cedar Park, Miami"),
 ]
 
+FIRST_NAMES = [
+    "James","Mary","Robert","Patricia","John","Jennifer","Michael","Linda","William","Elizabeth",
+    "David","Barbara","Richard","Susan","Joseph","Jessica","Thomas","Sarah","Charles","Karen",
+    "Daniel","Nancy","Matthew","Lisa","Anthony","Betty","Mark","Sandra","Steven","Ashley",
+    "Andrew","Kimberly","Joshua","Emily","Kevin","Donna","Brian","Michelle","Ryan","Amanda",
+    "Jacob","Melissa","Nicholas","Stephanie","Eric","Rebecca","Jonathan","Laura","Justin","Sharon",
+    "Aisha","Omar","Fatima","Ali","Priya","Arjun","Wei","Mei","Hiroshi","Yuki",
+    "Carlos","Sofia","Diego","Lucia","Mateo","Valentina","Ahmed","Layla","Hassan","Zara",
+]
+LAST_NAMES = [
+    "Smith","Johnson","Williams","Brown","Jones","Garcia","Miller","Davis","Rodriguez","Martinez",
+    "Hernandez","Lopez","Gonzalez","Wilson","Anderson","Thomas","Taylor","Moore","Jackson","Martin",
+    "Lee","Perez","Thompson","White","Harris","Sanchez","Clark","Ramirez","Lewis","Robinson",
+    "Walker","Young","Allen","King","Wright","Scott","Torres","Nguyen","Hill","Flores",
+    "Khan","Patel","Shah","Ahmed","Chen","Wang","Kim","Park","Tanaka","Sato",
+]
+STREETS = ["Main St","Oak Ave","Elm St","Pine Rd","Cedar Blvd","Maple Dr","Birch Ln","Walnut Ave",
+           "Spruce St","Ash Blvd","Hickory Rd","Poplar Ave","Lake View","River Rd","Park Lane"]
+CITIES  = [city for _, city in RESTAURANTS]
+
+
+def build_customers(n: int) -> list:
+    """Return n customers: the 30 hand-written ones first, then synthetic ones.
+
+    Synthetic emails embed a sequence number, so every customer is unique
+    (dim_customers uses customer_email as its natural key).
+    """
+    customers = list(CUSTOMERS[:n])
+    for i in range(len(customers) + 1, n + 1):
+        first, last = random.choice(FIRST_NAMES), random.choice(LAST_NAMES)
+        customers.append((
+            f"{first} {last}",
+            f"{first.lower()}.{last.lower()}{i}@email.com",
+            f"555-{random.randint(200, 999)}-{i:05d}",
+            f"{random.randint(1, 9999)} {random.choice(STREETS)}, {random.choice(CITIES)}",
+        ))
+    return customers
+
+
 DRIVERS = {
     "New York":       ["Mike Ross","Sara Patel","John Wu"],
     "Los Angeles":    ["Sara Lee","James Kim","Nina Lopez"],
@@ -116,8 +157,7 @@ PAYMENT_METHODS = ["Credit Card","Debit Card","Cash","PayPal","Apple Pay","Googl
 STATUSES        = ["Delivered","Delivered","Delivered","Delivered","Cancelled","Pending"]
 
 
-def make_order(order_id: int, base_date: datetime) -> dict:
-    customer = random.choice(CUSTOMERS)
+def make_order(order_id: int, base_date: datetime, customer: tuple) -> dict:
     restaurant_name, restaurant_city = random.choice(RESTAURANTS)
     food_item, category, unit_price = random.choice(MENU[restaurant_name])
     quantity  = random.randint(1, 4)
@@ -160,9 +200,17 @@ def make_order(order_id: int, base_date: datetime) -> dict:
     }
 
 
-def generate(n_rows: int, output_path: Path):
+def generate(n_rows: int, output_path: Path, n_customers: int = len(CUSTOMERS)):
     base_date = datetime(2024, 1, 1)
-    orders = [make_order(1001 + i, base_date) for i in range(n_rows)]
+    customers = build_customers(n_customers)
+
+    # Give every customer at least one order (as far as rows allow),
+    # then pick the remaining orders' customers at random.
+    order_customers = random.sample(customers, min(n_rows, len(customers)))
+    order_customers += random.choices(customers, k=n_rows - len(order_customers))
+    random.shuffle(order_customers)
+
+    orders = [make_order(1001 + i, base_date, c) for i, c in enumerate(order_customers)]
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = list(orders[0].keys())
@@ -172,12 +220,15 @@ def generate(n_rows: int, output_path: Path):
         writer.writeheader()
         writer.writerows(orders)
 
-    print(f"✓ Generated {n_rows} orders → {output_path}")
+    unique = len({o["customer_email"] for o in orders})
+    print(f"✓ Generated {n_rows} orders from {unique} customers → {output_path}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate fake food order data")
     parser.add_argument("--rows", type=int, default=200, help="Number of orders (default: 200)")
+    parser.add_argument("--customers", type=int, default=len(CUSTOMERS),
+                        help=f"Number of unique customers (default: {len(CUSTOMERS)})")
     parser.add_argument("--output", type=str, default="data/raw/food_orders_raw.csv")
     args = parser.parse_args()
-    generate(args.rows, Path(args.output))
+    generate(args.rows, Path(args.output), args.customers)
